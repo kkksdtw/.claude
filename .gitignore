@@ -5,6 +5,7 @@
 !scripts/**/*
 !skills/
 !skills/**/*
+skills/synced/
 !rules/
 !rules/**/*
 !agents/
