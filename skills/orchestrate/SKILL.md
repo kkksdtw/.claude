@@ -7,179 +7,223 @@ description: Full orchestrated workflow. Requirements → workspace → plan →
 
 # Orchestrate Workflow
 
-E2E pipeline: requirements → workspace → plan → expert review → implement → verify → ship.
+요구사항 → workspace → 플랜 → 플랜 리뷰 → 구현 → 검증 → ship(commit/PR)을 한 세션에서 이어서 실행한다.
 
-## Project Context (MUST be first)
+## Design Principles
 
-프로젝트 CLAUDE.md·per-package CLAUDE.md·`.claude/rules/`는 자동 로드되므로 별도 Read 없이 참조한다. 단 **sub-agent(Task)에는 전달되지 않으므로** `projectType`·`techStack`·`commands`를 state JSON에 저장한다. 추출 절차: [start.md](phases/start.md) §4a.
+이 파이프라인의 목표는 **재작업 없이 한 번에 통과하는 것**이다. phase 파일의 세부 규칙은 아래 네 원칙에서 나온다. 규칙이 상황에 맞지 않으면 원칙을 기준으로 판단한다.
 
-## Workspace Mode
+1. **틀린 것은 만든 자리에서 잡는다.** 구현 워커는 자기 검증 명령을 통과시킨 뒤에만 보고한다. 통합 검증과 코드 리뷰는 워커가 볼 수 없는 것(워커 간 접점, 전체 테스트, 요구사항 누락)을 잡는 자리다.
+2. **병렬 워커의 접점은 먼저 고정한다.** 둘 이상의 워커가 공유하는 타입·DTO·인터페이스는 선행 phase에서 확정하고, 이후 워커는 읽기 전용으로 받는다. 파일 소유권만 나누면 접점이 어긋난다.
+3. **워커에게 의도를 준다.** 작업 항목만이 아니라 목표·비목표·수락 예시를 전달한다. 의도를 모르는 워커는 애매한 지점에서 추측한다.
+4. **새로 만드는 것은 플랜이 선언한다.** 공용 함수·helper·추상화·의존성은 플랜의 New Surface에 적힌 것만 만든다. 워커가 자기 판단으로 새 방식을 도입하면 프로젝트의 관례가 하나 더 늘어나고, 그것은 전부 사람이 검수해야 하는 대상이 된다. 프레임워크와 기존 코드가 이미 제공하는 방법이 있으면 그것을 쓴다.
 
-| Input | 실행 위치 | Mode |
-|-------|-----------|------|
-| (기본, `--main` 없음) | main 작업 트리 | **worktree (new)** — gtr로 격리된 worktree를 새로 만들고 그 안에서 개발 |
-| (기본, `--main` 없음) | 이미 linked worktree 안 | **worktree (adopt)** — 새로 만들지 않고 현재 worktree·현재 브랜치에서 개발. cleanup이 삭제하지 않는다 (`worktreeCreated = false`). 절차: [start.md](phases/start.md) §3 |
-| `--main` flag | 현재 체크아웃 | **main** — 현재 체크아웃에서 직접 개발. 워크스페이스를 만들지 않는다 |
+sub-agent에는 이 세션의 컨텍스트가 전달되지 않는다. 워커가 알아야 하는 것(`techStack`·`commands`·`patternAnchors`·`conventionsFile`·플랜)은 state JSON과 플랜 파일에 기록하고 프롬프트로 넘긴다.
 
-> workspace 모드를 결정하는 것은 `--main` 하나뿐이다. `--fast`·`--gated`는 다른 축이므로 workspace에 영향을 주지 않는다.
+## Modes
 
-| | main 모드 | worktree 모드 |
-|---|----------|---------------|
-| 개발 위치 | repo 루트 (현재 체크아웃) | gtr worktree |
-| 브랜치 | 현재 브랜치 그대로 (보통 main) | `{identifier}` feature 브랜치 |
-| 마무리 | **commit까지만** — push는 사용자가 직접 | commit → push → **PR 생성** |
-| gtr 미설치 시 | 무관 | **STOP** — 설치 안내 |
+플래그 세 개가 서로 독립된 세 축을 정한다. start phase에서 확정해 state에 기록한다.
 
-### gtr 명령어 (CRITICAL — worktree 모드 전용)
+| 플래그 | 축 | state 값 | 의미 |
+|--------|----|----------|------|
+| `--main` | workspace | `main` / `worktree`(기본) | 어디서 개발하고 어디까지 ship하는가 |
+| `--fast` | speed | `fast` / `normal`(기본) | 어떤 단계를 실행하는가 |
+| `--gated` | autonomy | `gated` / `auto`(기본) | 게이트를 누가 통과시키는가 |
 
-gtr은 Git subcommand다. **반드시 `git gtr`로 실행한다.**
+### Workspace
 
+| | worktree (기본) | main (`--main`) |
+|---|---|---|
+| 개발 위치 | gtr worktree. 이미 linked worktree 안에서 실행했으면 새로 만들지 않고 그 worktree와 현재 브랜치를 채택한다 (`worktreeCreated = false`, cleanup이 삭제하지 않음) | 현재 체크아웃 |
+| 브랜치 | 생성: `{identifier}` / 채택: 현재 브랜치 | 현재 브랜치 그대로 |
+| 마무리 | commit → push → PR 생성 | commit까지. push는 사용자가 직접 한다 |
+| autonomy | `auto` 가능 | 항상 `gated` |
+
+- main 모드가 항상 `gated`인 이유: main/master에 직접 커밋될 수 있어 자율 커밋을 허용하지 않는다 ([safety.md](../../rules/devops/safety.md) §4).
+- gtr은 Git subcommand라서 `git gtr new <branch>` 형태로 실행한다. `gtr new`는 command not found가 된다. gtr이 없으면 worktree 생성 경로는 STOP하고 설치 또는 `--main`을 안내한다.
+
+### Speed
+
+| 단계 | normal | fast |
+|------|--------|------|
+| 요구사항 Q&A | 최대 2라운드 | 최대 1라운드 |
+| 플랜 문서 | 전체 섹션 | Affected Layers 생략 |
+| review phase | 비평가 + 해당 렌즈, 수정 루프 2회 | 실행하지 않음 (`gates.review = "skipped"`) |
+| impl 통합 검증 | lint + build + test | 생략. done에서 1회 실행 |
+| done 코드 리뷰 수정 루프 | 2회 | 1회 |
+| 커밋 | 논리 단위 최대 4개 | 단일 커밋 |
+
+fast는 검토 단계를 줄일 뿐 판단 기준을 낮추지 않는다. 아래는 fast에서도 그대로다.
+
+- 워커의 자기 검증 (원칙 1)
+- done phase의 검증 1회와 코드 리뷰 네 리뷰어: review phase가 없으므로 이것이 유일한 안전망이다
+- [Escalation](#escalation) 조건 전부
+- [테스트 DB 격리](references/test-db-isolation.md) 프로토콜 전체
+
+### Autonomy
+
+| 지점 | `auto` | `gated` |
+|------|--------|---------|
+| Gate 1 (플랜) · Gate 2 (리뷰) · Gate 3 (ship) | 발화 없이 통과한다. [Escalation](#escalation)에 해당할 때만 멈춘다 | 요약을 출력하고 AskUserQuestion으로 승인받는다 |
+| MEDIUM/LOW findings | 발화 없이 진행하고 완료 보고에 합산한다 | 보고 후 진행 여부를 확인한다 |
+| phase 경계 | 바로 다음 phase로 간다 | 다음 phase 파일을 읽기 전에 `/compact`를 요청하고 기다린다 (사용자가 건너뛰겠다고 하면 생략) |
+
+`auto`에서는 "플랜 승인할까요?", "PR 만들까요?" 같은 확인을 묻지 않는다.
+
+## Escalation
+
+`auto`에서도 아래에 해당하면 멈추고 AskUserQuestion으로 판단을 받는다. 무리하게 추론해 진행하지 않고, 답을 반영한 뒤 자율 진행을 재개한다.
+
+1. **요구사항 애매성**: 필수 스펙이 없거나 해석이 갈리고, 그 차이가 구현을 실질적으로 바꾼다.
+2. **데이터 손실·비가역 변경**: 파괴적 마이그레이션, 기존 데이터 삭제·덮어쓰기, 되돌리기 어려운 외부 부수효과. 로컬 격리 테스트 DB에 대한 마이그레이션·DDL은 예외로 자동 허용한다 (폐기용 임시 DB라 잃을 데이터가 없다). 원격 DB 대상 실행은 금지다. 로컬/원격 판정: [test-db-isolation.md](references/test-db-isolation.md).
+3. **보안 민감 결정**: auth/authz 변경, 엔드포인트 공개 전환, 시크릿 취급, 권한 상승 경로.
+4. **호환성 파괴**: 기존 소비자에 영향을 주는 API 계약·스키마 breaking change.
+5. **스코프 급증**: 플랜이 요청 범위를 크게 벗어난다.
+6. **자동 해소 한도 초과**: CRITICAL/HIGH findings나 검증 실패가 `attempts` 한도 안에 해소되지 않는다.
+
+## Output Discipline
+
+`auto`에서 작업지시자에게 보이는 텍스트는 세 시점에만 낸다.
+
+1. **결정 요청**: Escalation으로 AskUserQuestion을 띄울 때. 질문만 읽어도 판단할 수 있게 맥락을 담는다.
+2. **완료 보고**: done phase 마지막에 1회. 중간에 미뤄둔 정보(미해결 MEDIUM/LOW, fast로 생략한 단계 등)를 여기에 모은다.
+3. **STOP**: 자동 진행이 불가능해 중단할 때. 원인과 다음 행동을 알린다.
+
+게이트 통과 요약, phase 전환 안내, 검증 통과 보고, 에이전트 수 나열은 내지 않는다. `gated`에서는 각 게이트의 요약과 승인 요청만 낸다. Workflow의 progress 표시와 Task 진행 상태는 하니스 UI이므로 대상이 아니다.
+
+## State
+
+워크플로우는 workPath의 `plans/`에 두 파일을 둔다. 메타데이터이므로 커밋하지 않는다.
+
+| 파일 | 용도 |
+|------|------|
+| `plans/{identifier}.md` | 사람과 워커가 읽는 플랜 |
+| `plans/{identifier}.state.json` | 머신 상태. 스키마: [start.md](phases/start.md#state-json) |
+
+- 경로·모드 같은 메타데이터는 state에서만 읽는다. 플랜 markdown을 파싱해 얻지 않는다.
+- phase 파일의 "기록"은 state를 Read → 해당 필드만 바꿈 → `updatedAt` 갱신 → Write를 뜻한다. timestamp는 `date -u +%Y-%m-%dT%H:%M:%SZ`로 만든다.
+- `attempts` 카운터는 state에 남으므로 세션이 끊겨도 한도가 유지된다.
+
+### State Guard
+
+review·impl·done은 시작할 때 아래를 순서대로 수행한다. 실패하면 중단하고 상황을 알린다.
+
+1. Glob `plans/*.state.json`. 없으면 STOP("`/orchestrate --only start`를 먼저 실행하세요"), 여러 개면 identifier 목록을 보여주고 선택받는다.
+2. state를 Read한다.
+3. `workPath`가 존재하는지 확인하고 `cd {workPath}`. 없으면 STOP.
+4. worktree 모드면 `git branch --show-current`가 `branchName`과 같은지 확인한다. 다르면 STOP.
+5. `currentPhase`를 현재 phase로 기록한다.
+
+### Retry Log
+
+수정 루프(플랜 수정, 검증 실패 수정, 코드 리뷰 수정)를 한 번 돌 때마다 state의 `retries`에 한 항목을 추가한다. `attempts`는 통과하면 0으로 돌아가므로, 이 로그가 없으면 어디서 재작업이 났는지 남지 않는다.
+
+```jsonc
+{ "at": "planFix | implReport | implVerify | codeFix | doneVerify", "cause": "spec | anchor | convention | seam | logic | env", "note": "한 줄" }
 ```
-CORRECT:  git gtr new <branch>
-WRONG:    gtr new <branch>        ← command not found
+
+| cause | 의미 |
+|-------|------|
+| `spec` | 요구사항·플랜이 모호했거나 틀렸다 |
+| `anchor` | 참조 패턴이 없었거나 맞지 않아 기존 관례와 어긋났다 |
+| `convention` | 기존 방법이 있는데 새 helper·wrapper를 만들었거나, 컨벤션 파일·기존 이름 형식을 따르지 않았다 |
+| `seam` | 워커 간 접점 불일치 (타입·시그니처·등록 누락) |
+| `logic` | 위에 해당하지 않는 구현 오류 |
+| `env` | 의존성·DB·도구 등 환경 문제 |
+
+done phase가 이 로그를 `~/.claude/orchestrate-runs.jsonl`에 한 줄로 남긴다. 같은 cause가 반복되면 그 원인을 만든 단계의 규칙을 고칠 근거가 된다.
+
+## Conventions
+
+프로젝트의 `docs/conventions.md`는 "이 일은 이 방법으로만 한다"를 적어 두는 파일이다. start가 경로를 state의 `conventionsFile`에 기록하고 (파일이 없으면 null), 플랜 작성, 플랜 비평가, 구현 워커, done의 컨벤션 렌즈가 이 파일을 읽는다.
+
+```markdown
+| 작업 | 유일한 방법 | 금지 예시 |
+|------|-------------|-----------|
+| 환경변수 읽기 | `ConfigService.getOrThrow` / `get` | 검증용 wrapper 함수 신설, config 모듈 밖의 `process.env` |
+| repository 메서드 이름 | `find(id)`, `list()`, `byStatus()` | `findUserById`, `getAllUsers` |
 ```
 
-## Speed Mode (`--fast`)
+- 워크플로우는 이 파일을 직접 고치지 않는다. 어떤 방법이 "유일한 방법"인지는 사용자가 확정한다. 컨벤션 렌즈가 잡아서 고친 일탈 중 파일에 행이 없는 것은 완료 보고에 추가할 행의 형태로 제안한다.
+- 파일이 없어도 컨벤션 렌즈는 실행한다. 프레임워크와 기존 코드만으로 판단할 수 있는 일탈이 있다.
+- lint 규칙으로 표현되는 행(특정 API 금지, import 경로 제한)은 lint로 옮기는 것이 더 강하다. 워커의 검증 명령이 lint를 실행하므로 워커가 만든 자리에서 고친다. 완료 보고의 제안에 lint로 옮길 수 있는지를 함께 적는다.
 
-`--fast` 플래그는 **오래 걸리는 단계를 스킵·간소화**해 파이프라인을 최단 경로로 통과시킨다. state의 `speed`에 기록한다 (`"normal"` 기본 / `"fast"`).
+## Models
 
-**속도 축은 게이트 축(autonomy)과 직교한다.** `--fast`는 무엇을 *하는지*를 줄이고, `--gated`는 *누가 승인하는지*를 바꾼다. 두 플래그는 자유롭게 조합된다.
+에이전트를 띄울 때 아래 모델을 호출마다 명시한다. 생략하면 에이전트 frontmatter나 메인 세션 모델이 적용되어 의도와 달라진다.
 
-| 단계 | normal | **fast** |
-|------|--------|----------|
-| 요구사항 Q&A | 최대 2라운드 | **최대 1라운드** — 추론 가능하면 생략 |
-| 플랜 문서 | 7개 섹션 풀 문서 | **3개 섹션 축약** (Requirements · Implementation Phases · Risk) |
-| **Phase 2 (expert review)** | 비평가 1명 + 트리거에 해당하는 리스크 렌즈만 병렬 리뷰 → findings 검증 → 수정 루프(2회) | **통째로 스킵** — start → impl로 직행 |
-| impl verification | lint + build + test | **스킵** — done에서 1회로 통합 |
-| done verification | 조건부 스킵 가능 | **반드시 1회 실행** (lint + build + test) |
-| done 코드 리뷰 | security + code + ponytail 렌즈 병렬, 수정 루프 2회 | **동일하게 유지**, 수정 루프 **1회** |
-| 커밋 분할 | 논리 단위 최대 4개 | **단일 커밋** |
+| 자리 | 모델 | 이유 |
+|------|------|------|
+| 플랜 비평가 (`architect`) | `fable` | 1회 호출에 출력이 짧고, 여기서 놓친 결함은 구현 전체의 재작업이 된다 |
+| 플랜 리스크 렌즈 | `sonnet` | 관점이 좁다 |
+| 구현 워커 | `sonnet` | 토큰을 가장 많이 쓰는 자리다. 메인 세션 모델을 상속하지 않게 한다 |
+| 구현 워커 중 플랜이 지정한 것 | `fable` | 동시성·트랜잭션·금액 계산·권한 판정처럼 틀려도 테스트가 잡기 어려운 영역만 |
+| `build-error-resolver` | `fable` | 메인 세션이 두 번 실패한 뒤에만 호출된다. 쉬운 에러는 이미 걸러진 상태다 |
+| 코드 리뷰 `security-reviewer` | `opus` | 실제 코드의 취약점 탐지율 |
+| 코드 리뷰 `code-reviewer` · ponytail 렌즈 · 컨벤션 렌즈 | `sonnet` | diff 전체를 읽어 입력 토큰이 많다 |
 
-### fast에서도 줄이지 않는 것 (MOST IMPORTANT)
+## Shared Procedures
 
-expert review를 통째로 스킵하므로 **done phase의 코드 리뷰가 유일한 안전망**이다. 아래는 fast에서도 그대로 유지한다:
+### Verification Loop
 
-1. **done phase의 verification 1회** — lint + build + test 전부. 스킵 조건을 적용하지 않는다.
-2. **done phase의 코드 리뷰** — `security-reviewer` + `code-reviewer` + ponytail 렌즈 병렬. 축소·생략하지 않는다.
-3. **에스컬레이션 조건** — 아래 [Autonomy Mode](#autonomy-mode-게이트-자동-통과-vs-승인)의 6개 조건 전부. fast는 속도를 위해 *검토 단계*를 줄이는 것이지 *판단 기준*을 낮추는 것이 아니다.
-4. **테스트 DB 격리** — 로컬/원격 판정을 포함한 [test-db-isolation](references/test-db-isolation.md) 프로토콜 전체.
+impl의 통합 검증과 done의 검증이 같은 절차를 쓴다. 카운터만 다르다 (impl: `attempts.implVerify`, done: `attempts.doneVerify`).
 
-스키마 마이그레이션·auth 변경·API 계약 변경이나 애매한 요구사항에는 fast를 쓰지 않도록 경고한다: [start.md](phases/start.md) §0.5 fast 부적합 판정.
+1. `commands.lint` → `commands.build` → test 순서로 실행한다. `commands`에 값이 없으면 AskUserQuestion으로 명령을 묻는다.
+2. test는 [test-db-isolation.md](references/test-db-isolation.md) 프로토콜로 실행한다. `testDatabase.name`이 있고 DB가 실제로 있으면 재사용하고, 없으면 프로토콜 1~6단계로 준비한다. `.env`를 Read하지 않는다.
+3. 실패하면 카운터를 +1하고 [Retry Log](#retry-log)에 원인을 남긴 뒤 아래대로 처리하고 1부터 다시 실행한다.
 
-## Autonomy Mode (게이트 자동 통과 vs 승인)
+| 카운터 | 처리 |
+|--------|------|
+| 1~2 | 에러를 분석해 직접 수정한다 |
+| 3 | `build-error-resolver` 에이전트에 맡긴다 |
+| 3 초과 | STOP. 에러 내용을 보고하고 수동 해결을 요청한다 |
 
-**기본은 자율 모드다.** 게이트(Gate 1·2·3)에서 사용자 승인을 받지 않고 자동으로 다음 phase로 진행하며, PR 생성까지 무인으로 완료한다. "플랜 승인할까요?"·"진행할까요?"·"PR 만들까요?" 같은 확인을 묻지 않는다. 단 아래 **에스컬레이션 조건**에 하나라도 해당하면 즉시 멈추고 AskUserQuestion으로 사용자 판단을 받는다.
+4. 전부 통과하면 `verification`에 결과와 `lastRunAt`을 기록하고, `implVerifiedClean = true`, 카운터는 0으로 되돌린다.
 
-### 모드 결정 (start phase에서 확정 → state의 `autonomy`에 기록)
+`implVerifiedClean`은 "전체 검증을 통과했고 그 뒤로 코드를 편집하지 않았다"는 뜻이다. 검증 통과 후 코드를 편집하는 모든 단계는 이 값을 `false`로 되돌린다. 검증하지 않은 것을 통과로 기록하면 아무도 검증하지 않은 코드가 PR로 나간다.
 
-| 입력 | workspace | autonomy | 동작 |
-|------|-----------|----------|------|
-| (플래그 없음) | worktree | `auto` | **기본** — Gate 1·2·3 자동 통과 → push → PR. 에스컬레이션 조건만 질문 |
-| `--gated` | worktree | `gated` | 각 게이트에서 승인 요청 |
-| `--main` (± `--gated`) | main | `gated` | 게이트 승인 방식 + commit까지 |
+### Findings Verification
 
-> **자율 모드는 worktree 전용이다.** main 모드는 실제 main/master에 직접 commit될 수 있어([safety.md](../../rules/devops/safety.md) §4) 자율 커밋을 허용하지 않는다. main 모드에서는 push·PR을 자동 실행하지 않는다.
+리뷰어의 CRITICAL/HIGH는 수정 루프에 넣기 전에 메인 세션이 직접 확인한다. 검증 없이 수정하면 false positive가 수정 예산을 소모하고, 멀쩡한 플랜·코드를 고치다 새 결함을 만든다.
 
-### 에스컬레이션 조건 (자율 모드에서도 반드시 멈추고 질문)
+`evidence`가 가리키는 `file:line`을 Read로 확인한다. 지적 하나당 Read 1~2회로 끝내고 재리뷰를 띄우지 않는다.
 
-원칙: **"조금이라도 애매하거나 중대하면 묻는다."** 무리하게 추론해서 진행하지 않는다. 답을 반영한 뒤 자율 진행을 재개한다.
+| 확인 결과 | 처리 |
+|-----------|------|
+| 근거가 사실이고 실제로 충돌·실패가 성립한다 | 유지 → 수정 루프 |
+| `evidence`가 없거나 틀렸거나 이미 처리된 사항이다 | MEDIUM으로 내린다 (완료 보고에 "미확인"으로 합산) |
+| 보안·데이터 손실 지적인데 코드로 확증도 반증도 안 된다 | 유지. 이 영역은 의심만으로도 수정 대상이다 |
 
-1. **요구사항 애매성** — 필수 스펙이 없거나 여러 해석이 가능하고, 그 차이가 구현을 실질적으로 바꾸는 경우. start Q&A에서 합리적으로 추론 불가한 항목.
-2. **데이터 손실·비가역 변경** — 파괴적 마이그레이션(컬럼/테이블 drop, 데이터 유실형 타입 변경), 기존 데이터 삭제·덮어쓰기, 되돌리기 어려운 외부 부수효과. **단, 로컬 격리 테스트 DB에 마이그레이션/DDL을 실행하는 것은 예외 — 자동 허용한다** (테스트 목적이고 대상이 폐기용 임시 DB이므로 잃을 데이터가 없다). staging·운영 등 **공식 환경(원격 DB)** 대상 실행은 절대 금지하며, 그 외 실데이터에 영향을 주는 변경은 멈추고 질문한다. 로컬/원격 판정 기준은 [test-db-isolation.md](references/test-db-isolation.md).
-3. **보안 민감 결정** — auth/authz 변경, 엔드포인트 공개(public) 전환, 시크릿 취급, 권한 상승 경로.
-4. **호환성 파괴** — 기존 소비자에 영향을 주는 API 계약·스키마 breaking change.
-5. **스코프 급증** — 플랜이 요청 범위를 크게 벗어나 커지는 경우.
-6. **자동 해소 한도 초과** — expert review CRITICAL/HIGH가 `attempts` 한도 내에 해소되지 않거나, verification이 한도 내에 통과하지 못하는 경우.
+### Waiting for Agents
 
-### 게이트·확인 지점별 처리
+background 에이전트를 띄운 뒤에는 턴을 끝낸다. 완료되면 하니스가 다시 호출한다. `sleep`으로 기다리거나 state·산출물 파일을 반복 확인하지 않는다: background `sleep`은 완료가 곧 재호출이라 자가 웨이크업 루프가 된다 (실측: 타이머 5개가 겹쳐 40분간 반복). 완료 알림이 끝내 오지 않는 에이전트는 `run_in_background: false`로 한 번만 다시 실행하고, 그래도 결과가 없으면 STOP한다.
 
-| 지점 | 자율 모드 (`auto`) | 게이트 모드 (`gated`) |
-|------|-------------------|----------------------|
-| Gate 1 (플랜) | **침묵 자동 통과** (요구사항 애매성 없을 때) | 요약 출력 + 승인 요청 |
-| Gate 2 (리뷰) | **침묵 자동 통과** (CRITICAL/HIGH 해소 시) | 요약 출력 + 승인 요청 |
-| Gate 3 (ship) | **침묵 자동 통과** → push + PR | 요약 출력 + 승인 요청 |
-| MEDIUM/LOW findings | 발화하지 않고 진행 — 완료 보고에 합산 | 진행 여부 확인 |
+### Concurrency
 
-> `speed = "fast"`면 Gate 2는 review phase 자체가 없으므로 **존재하지 않는다** — `gates.review`는 `"skipped"`로 기록한다.
+모든 세션이 usage limit 하나를 공유하므로 동시에 진행하는 워크플로우는 2개까지다. 검사 절차: [start.md](phases/start.md#0-기존-워크플로우-확인).
 
-## Output Discipline (발화 규율)
+## Pipeline
 
-**자율 모드(`auto`)에서는 작업 중 발화하지 않는다.** 작업지시자에게 보이는 텍스트는 아래 세 시점에만 낸다:
-
-1. **결정 요청** — 에스컬레이션 조건에 해당해 AskUserQuestion을 띄울 때. 질문은 그 자체로 판단에 필요한 맥락을 담는다.
-2. **완료 보고** — done phase의 Output에서 **1회**. 작업 요약 + PR 링크(worktree) 또는 커밋 해시(main) + 후속 안내(cleanup 등) + 참고사항(미해결 MEDIUM/LOW, fast 스킵 여부 등)을 한 번에 압축해 전달한다.
-3. **STOP** — 한도 초과·오류·gtr 미설치 등으로 자동 진행이 불가능해 중단할 때. 원인과 다음 행동을 알린다.
-
-**발화 금지:** Gate 자동 통과 시의 중간 요약, phase 전환 안내, fast 스킵 안내·검증 낱개 통과 보고·에이전트 수 나열, MEDIUM/LOW findings의 중간 보고(완료 보고로 미룬다).
-
-- **게이트 모드(`gated`)**: 각 Gate에서 요약 + 승인 요청을 출력한다. 게이트 사이의 진행 나열은 하지 않는다.
-- Workflow의 `log()`/progress 트리, Task 진행 상태는 하니스 UI 요소이므로 이 규율의 대상이 아니다.
-
-## State Management
-
-모든 orchestrate 워크플로우는 workPath의 `plans/` 디렉토리에 **두 파일**을 생성·관리한다. 두 파일은 워크플로우 메타데이터이므로 **커밋에 포함하지 않는다**.
-
-| File | Purpose |
-|------|---------|
-| `plans/{identifier}.md` | 사람이 읽는 플랜 (요구사항, phase, 에이전트 배정) |
-| `plans/{identifier}.state.json` | 에이전트가 읽는 머신 상태. 스키마: [start.md](phases/start.md) §4c |
-
-1. **Start phase**가 state JSON을 생성한다 (모든 필드 초기화)
-2. **모든 phase**는 시작 시 state를 Read로 읽고, 종료 시 Write로 갱신한다
-3. **State JSON이 권위적 소스다** — 경로 등 메타데이터는 반드시 state에서 읽고, plan markdown을 파싱하지 않는다
-4. timestamp는 `date -u +%Y-%m-%dT%H:%M:%SZ`로 생성한다
-
-## State Guard Pattern (review/impl/done 공통)
-
-모든 phase(start 제외)는 시작 시 아래 절차를 **순서대로** 수행한다. 어느 단계에서든 실패하면 **즉시 중단**하고 사용자에게 상황을 알린다.
-
-1. **State 파일 탐색**: Glob으로 `plans/*.state.json` 검색
-   - 파일 없음 → STOP: "state 파일이 없습니다. `/orchestrate --only start`를 먼저 실행하세요"
-   - 파일 1개 → 해당 파일 사용
-   - 파일 여러 개 → 파일 목록과 각 identifier를 보여주고 AskUserQuestion으로 선택 요청
-2. **State 읽기**: Read 도구로 state.json 파일을 읽고 JSON 파싱
-3. **작업 디렉토리 전환**: `workPath` 디렉토리 존재를 확인하고 Bash로 `cd {workPath}` 실행 → 없으면 STOP. 이후 모든 Bash 명령은 이 디렉토리에서 실행된다
-4. **브랜치 확인** (worktree 모드만): `git branch --show-current`가 state의 `branchName`과 일치하는지 확인 → 불일치 시 STOP
-5. **Phase 진입**: state의 `currentPhase`를 현재 phase로, `updatedAt`을 현재 시각으로 갱신 → Write로 저장
-
-## Mandatory Rules
-
-1. 반드시 프로젝트 컨텍스트를 먼저 파악한다 (CLAUDE.md 기반)
-2. Expert review·impl 에이전트는 반드시 병렬 실행한다 — review는 **Task 병렬**, impl은 **Workflow**(phase barrier·resume 필요 시). Workflow 스크립트 작성 규칙: [references/workflow-authoring.md](references/workflow-authoring.md)
-3. **동시 워크플로우 최대 2개** — 모든 세션이 하나의 usage limit을 공유한다. start phase에서 `plans/*.state.json` 중 진행 중(currentPhase ≠ "completed")인 워크플로우가 이미 2개 이상이면 사용자에게 경고하고, 기존 워크플로우 완료 후 순차 시작을 권고한다. 다른 worktree·레포에서 병렬 실행 중인 세션은 감지할 수 없으므로 사용자에게 한 번 확인한다
-4. **병렬 에이전트를 기다릴 때는 턴을 끝낸다 — 폴링 금지** — background 에이전트는 완료 시 하니스가 자동으로 재호출한다. `sleep`으로 시간을 보내거나 state·산출물 파일을 반복 확인하지 않는다. background `sleep`은 **완료가 곧 재호출**이라 자가 웨이크업 루프가 되고, 타이머가 겹쳐 쌓이면 주기가 점점 짧아진다(실측: 5개 중첩, 40분 무한 반복). 완료 알림이 끝내 오지 않는 에이전트는 **`run_in_background: false`로 한 번만** 재실행하고, 그래도 결과가 없으면 STOP한다
-
-## Pipeline Flow (자동 연속 실행)
-
-`/orchestrate` 실행 시 phase들을 **하나의 세션에서 자동으로 연속 실행**한다. 각 phase 파일을 **Read 도구로 읽고, 그 안의 지침을 끝까지 수행한다.**
+`/orchestrate`는 phase 파일을 순서대로 Read해 끝까지 수행하고, 게이트를 통과하면 바로 다음 파일로 넘어간다.
 
 | 순서 | 파일 | 진입 조건 |
 |------|------|-----------|
-| 1 | `~/.claude/skills/orchestrate/phases/start.md` | 즉시 시작 |
-| 2 | `~/.claude/skills/orchestrate/phases/review.md` | Gate 1 통과 (gates.plan = true). **`speed = "fast"`면 이 파일을 Read하지 않고 건너뛴다** |
-| 3 | `~/.claude/skills/orchestrate/phases/impl.md` | normal: Gate 2 통과 (gates.review = true) / fast: Gate 1 통과 즉시 |
-| 4 | `~/.claude/skills/orchestrate/phases/done.md` | normal: impl verification 통과 / fast: impl 에이전트 완료 |
+| 1 | `~/.claude/skills/orchestrate/phases/start.md` | 즉시 |
+| 2 | `~/.claude/skills/orchestrate/phases/review.md` | Gate 1 통과. fast면 읽지 않고 건너뛴다 |
+| 3 | `~/.claude/skills/orchestrate/phases/impl.md` | normal: Gate 2 통과 / fast: Gate 1 통과 |
+| 4 | `~/.claude/skills/orchestrate/phases/done.md` | impl 완료 |
 
-1. Gate를 통과하면(자율: 자동 / 게이트: 사용자 확인 후) **즉시 다음 phase 파일을 Read하여 실행**한다
-2. phase 파일 끝의 `→ 다음: /orchestrate --only xxx` 안내는 **무시**한다 — 자동으로 진행한다
-3. 어떤 phase에서든 STOP이 발생하면 전체 워크플로우를 중단하고 사용자에게 보고한다
-4. **Phase 경계 compact** — 자율 모드에서는 요청하지 않고 자동 진행한다 (재개 컨텍스트는 state JSON에 영속). **게이트 모드에서만** 각 phase 완료 후 다음 phase 파일을 Read하기 전에 `/compact` 실행을 요청하고 대기한다 (Gate 경계는 승인 메시지에 함께 포함, Gate 없는 경계(impl→done)는 verification 통과 보고 시 요청). 사용자가 건너뛰겠다고 명시하면 생략한다
-
-## Resuming Mid-Workflow (개별 phase)
-
-`--only <phase>`가 있으면 `~/.claude/skills/orchestrate/phases/<phase>.md` 하나만 Read해 수행하고 종료한다 (자동 연속 실행 아님). 모든 재개 컨텍스트는 state JSON에서 로드한다. state의 `currentPhase`가 이미 지난 phase를 다시 실행하려 하면 "이미 {phase}가 완료되었습니다. 다시 실행할까요?"를 확인한다. 기존 state와 identifier가 겹치는 경우의 처리는 [start.md](phases/start.md) §0을 따른다.
-
-## Cleanup (산출물 정리)
-
-완료·중단된 워크플로우의 산출물(worktree, 로컬·원격 브랜치, plan·state 파일, 테스트 DB)은 `/orchestrate --only cleanup`으로 일괄 정리한다. 안전성 검사를 통과한 안전 대상만 자동으로 삭제하고, 나머지는 **미리보기 + 승인**을 거쳐서만 삭제한다. 상세: `~/.claude/skills/orchestrate/phases/cleanup.md` (파이프라인 phase 아님 — 단독 실행)
+- 어느 phase에서든 STOP이 나면 워크플로우 전체를 멈추고 보고한다.
+- `--only <phase>`는 해당 파일 하나만 수행하고 끝낸다. 재개에 필요한 것은 state에서 읽는다. 끝나면 다음에 실행할 `--only` 명령을 한 줄로 안내한다. state의 `currentPhase`가 이미 지난 phase를 다시 실행하려는 것이면 먼저 확인한다.
+- `--only cleanup`은 파이프라인 밖의 단독 명령이다. 산출물(worktree, 브랜치, plan·state 파일, 테스트 DB)을 정리하며, 안전 조건을 모두 만족한 대상만 자동 삭제하고 나머지는 미리보기와 승인을 거친다: `~/.claude/skills/orchestrate/phases/cleanup.md`.
 
 ## Examples
 
 ```
-/orchestrate add voucher notification                  # worktree + 자율 모드 (기본) — 무인 진행 → PR. 애매/중대 사항만 질문
-/orchestrate --gated add voucher                       # worktree + 게이트 모드 — 각 게이트에서 승인 요청
-/orchestrate --main add dashboard page                 # main 모드 — 게이트 승인 방식 + commit까지
-/orchestrate --fast fix typo in error message          # fast — review 스킵, 검증 1회, 단일 커밋 → 최단 경로로 PR
-/orchestrate --fast --gated tweak button color         # fast + 게이트 승인 (두 축은 직교하므로 조합 가능)
-/orchestrate --main --fast bump dependency version     # main + fast — 게이트 승인 방식 + commit까지, 단계는 축약
+/orchestrate add voucher notification                  # worktree + auto: 무인 진행 → PR
+/orchestrate --gated add voucher                       # 게이트마다 승인
+/orchestrate --main add dashboard page                 # 현재 체크아웃, 게이트 승인, commit까지
+/orchestrate --fast fix typo in error message          # review 생략, 검증 1회, 단일 커밋
+/orchestrate --fast --gated tweak button color         # 축은 서로 독립이라 조합된다
+/orchestrate --only cleanup                            # 산출물 정리
 ```

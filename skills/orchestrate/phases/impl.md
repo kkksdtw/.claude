@@ -4,208 +4,186 @@ description: Implement with parallel agents. Plan-based layer development with v
 
 # Parallel Agent Implementation
 
-승인된 플랜을 병렬 에이전트로 구현한다.
-Prerequisite: normal은 Gate 2 통과, fast는 Gate 1 통과.
+플랜의 phase 순서대로 워커를 실행한다. phase 사이는 순차, phase 안은 병렬이다.
 
 ## 0. State Guard
 
-[SKILL.md State Guard Pattern](../SKILL.md#state-guard-pattern-reviewimpldone-공통)을 수행한다. 이 phase에서 보관할 필드는 workspace, **speed**, projectType, techStack, commands, **patternAnchors**, planFile, branchName, baseBranch이고, `currentPhase`는 `"impl"`로 갱신한다.
+[State Guard](../SKILL.md#state-guard)를 수행한다 (`currentPhase = "impl"`).
 
 ## 1. Load Plan
 
-state JSON의 `planFile` 경로를 Read 도구로 읽는다.
-플랜의 **Implementation Phases** 섹션에서 에이전트 배정 테이블을 추출한다.
+`planFile`을 Read하고 **Implementation Phases** 섹션에서 phase 구조와 워커 배정 테이블을 가져온다. phase 구조는 플랜을 그대로 따른다. 섹션이나 배정 테이블이 없으면 사용자에게 확인한다.
 
-## 2. Execute by Phase (플랜 기반)
+## 2. Worker Prompt
 
-플랜에 정의된 phase 순서와 병렬/순차 의존성을 그대로 따른다.
+워커마다 아래 템플릿을 채운다. 워커는 이 프롬프트와 자기가 읽는 파일만 안다.
 
-**일반적 패턴 (프로젝트 타입별 예시):**
+```
+{workPath}에서 아래 작업을 구현하세요. 파일은 이 디렉토리 안에서만 만들고 고칩니다.
 
-### Backend (NestJS / Express / Django 등)
-- **Phase A (병렬):** Domain 레이어 + Infrastructure 레이어
-- **Phase B (순차, A 완료 후):** Application 레이어 (Use Case, Controller, DTO, Module, E2E Test)
+- 기술 스택: {techStack}
+- 프로젝트 규칙: {workPath}/CLAUDE.md
+- 컨벤션: {conventionsFile} (이 프로젝트에서 정해진 방법입니다. 구현 전에 읽고 그대로 따르세요)
 
-### Frontend (Next.js / React 등)
-- **Phase A (병렬):** 공통 컴포넌트 + 훅 + 유틸리티
-- **Phase B (순차, A 완료 후):** 페이지 컴포넌트 + 라우팅 + 통합 테스트
+## 이 작업의 목적
+{플랜 Requirements의 목표와 비목표를 그대로 복사}
 
-### Fullstack
-- **Phase A (병렬):** Backend domain + Frontend 공통 컴포넌트
-- **Phase B (순차):** Backend application + Frontend 페이지
+## 맡은 작업
+{이 워커에 배정된 작업 항목}
 
-> 위는 예시일 뿐이다. **반드시 플랜에 정의된 phase 구조를 따를 것.** 플랜에 phase 정의가 없으면 사용자에게 확인한다.
+담당 파일 범위: {배정 테이블의 담당 파일 범위}
 
-### 2a. 배분 확인 (에이전트 실행 전)
+새로 만들어도 되는 것: {플랜 New Surface 중 이 워커의 항목. 없으면 "없음"}
+이 목록에 없는 공용 함수·helper·wrapper·추상화·의존성은 만들지 마세요. 프레임워크와 기존 코드가 이미 제공하는 방법을 그대로 쓰세요. 파일명과 식별자는 같은 디렉토리에 있는 기존 이름의 형식을 따르세요. 이 프로젝트의 코드는 사람이 전부 검수하므로, 기존에 없던 방식이 하나 늘어날 때마다 검수할 것이 늘어납니다. 그래도 새로 만들어야 했다면 보고의 introduced에 이름과 이유를 적으세요.
 
-phase 벽시계는 **가장 느린 에이전트 하나**가 결정한다. 출발 전에 배정이 기울었는지만 확인한다 — 시작한 뒤에는 되돌릴 수 없다.
+충족해야 하는 수락 예시:
+{플랜의 수락 예시 중 이 워커의 작업에 해당하는 것. 테스트로 옮길 예시는 그렇게 표시}
 
-플랜 배정 테이블의 예상 파일 수를 보고:
+주의할 점: {플랜 Risk Assessment 중 이 워커에 해당하는 것. 없으면 이 줄 삭제}
 
-| 조건 | 행동 |
+## 고정된 계약 (읽기 전용)
+앞 단계에서 확정된 정의입니다. 이 타입과 시그니처에 맞춰 구현하세요.
+{선행 phase가 만든 계약 파일 경로}
+바꿔야 한다고 판단되면 고치지 말고 보고의 blockers에 이유를 적으세요. 다른 워커가 같은 정의에 맞춰 작업하고 있습니다.
+
+## 참조 패턴
+이 프로젝트에서 같은 일을 이미 하고 있는 코드입니다. 구현 전에 읽으세요.
+{이 워커의 참조 앵커를 "- {path}: {role}" 형태로 나열}
+이 코드를 확장·재사용해서 끝나면 새 파일을 만들지 말고 기존 코드를 고치세요. 새로 써야 하면 이 코드의 구조·네이밍·에러 처리를 따르세요. 참조 패턴으로 답이 나오지 않는 부분만 추가로 탐색하세요. 패턴을 처음부터 찾는 광역 탐색이 이 작업 시간의 대부분을 차지합니다.
+
+## 다른 워커
+같은 디렉토리에서 다른 워커가 동시에 작업합니다. 아래 파일은 수정하지 마세요.
+{다른 워커의 담당 파일 범위}
+
+## 완료 기준
+보고 전에 아래 명령을 실행해 담당 파일에 에러가 없는 것을 확인하세요.
+{배정 테이블의 검증 명령}
+- 다른 워커가 작업 중인 파일에서 나는 에러는 고치지 말고 넘어가세요.
+- 담당 파일의 에러를 해결하지 못했으면 checkPassed를 false로 보고하고 blockers에 이유를 적으세요. 통과하지 못한 것을 통과로 보고하면 뒤 단계 전체가 그 위에 쌓입니다.
+- 이 완료 기준과 수락 예시는 "최소한으로 만들라"는 다른 지침보다 우선합니다.
+```
+
+절을 빼는 경우:
+
+| 경우 | 처리 |
 |------|------|
-| 최대 / 최소 ≤ 2배 | 그대로 진행 |
-| 2배 초과 | 가장 큰 배정을 **이미 파일이 분리된 경계**로 쪼갠다 (read/write repository, 조회/변경 use case 등). 그런 경계가 없으면 쪼개지 않고 그대로 진행한다 — 충돌 처리 비용이 절약분을 먹는다 |
-| 예상 파일 수가 테이블에 없음 | 플랜의 작업 항목에서 직접 세어 판단한다. 세기 어려우면 그대로 진행 |
+| state의 `conventionsFile`이 null이다 | "컨벤션" 줄을 뺀다 |
+| 이전 형식의 플랜이라 New Surface 섹션이 없다 | "새로 만들어도 되는 것"을 "없음"으로 채운다 |
+| 선행 계약 phase가 없다, 또는 이 워커가 계약을 만드는 워커다 | "고정된 계약" 절을 뺀다 |
+| 이 워커에 배정된 앵커가 없다 (선례 없음, 또는 state에 `patternAnchors`가 없음) | "참조 패턴" 절을 빼고 `기존 프로젝트의 관례를 먼저 찾아 읽고, 재사용·확장으로 끝나면 기존 코드를 고치세요.`를 넣는다. 관련 없는 파일로 채우지 않는다 |
+| phase에 워커가 1명이다 | "다른 워커" 절을 뺀다 |
+| 검증 명령이 "없음"이거나 이전 형식의 플랜이라 검증 명령 열이 없다 | "완료 기준"의 명령 줄을 `구현한 코드를 다시 읽고 수락 예시를 하나씩 대조하세요.`로 바꾼다 |
 
-쪼갠 경우 담당 파일 범위를 서로 겹치지 않게 다시 적고, 플랜 markdown의 배정 테이블도 갱신한다. **phase당 5명을 넘기지 않는다** — 에이전트마다 프로젝트 파악 고정비가 붙어 그 이상은 벽시계가 더 줄지 않는다.
+ponytail 규칙은 프롬프트에 복사하지 않는다. ponytail 플러그인의 `SubagentStart` 훅이 Task·Workflow 워커 모두에 주입한다 (Workflow 경로는 2026-08-20 실측 확인). 사본을 두면 플러그인이 갱신될 때 어긋난다.
 
-> 이 확인은 자율 모드에서 발화하지 않는다 ([발화 규율](../SKILL.md#output-discipline-발화-규율)).
+## 3. Launch
 
-## 3. Launch Agents
+Workflow 도구로 실행한다 (phase 간 barrier와 resume이 필요하다). 이 스킬의 지시에 의한 호출이므로 multi-agent orchestration opt-in 조건을 충족한다. Workflow를 쓸 수 없거나 거부되면 Task fallback을 쓴다.
 
-**Workflow 도구 우선**(3b), 미지원·권한 거부 시 Task 병렬 fallback(3c).
+### Workflow
 
-> 이 스킬의 지시에 의한 Workflow 호출이므로 multi-agent orchestration opt-in 조건을 충족한다.
-
-### 3a. 에이전트 프롬프트 (공통)
-
-**각 에이전트 프롬프트에 반드시 포함할 내용:**
-
-```
-당신은 {담당 영역} 구현 전문가입니다.
-
-## 컨텍스트
-- 프로젝트 경로: {workPath}
-- 기술 스택: {state JSON의 techStack 값}
-- CLAUDE.md 경로: {workPath}/CLAUDE.md (프로젝트 규칙 참조용)
-
-## 플랜
-아래는 구현할 내용입니다:
-{해당 에이전트에 배정된 플랜 phase의 구체적 작업 항목을 여기에 복사}
-
-## 참조 패턴 (먼저 읽으세요)
-아래는 이 프로젝트에서 같은 일을 이미 하고 있는 코드입니다. 구현 전에 Read하세요.
-**먼저 이 코드를 재사용·확장해서 요구사항이 끝나는지 판단하고, 안 될 때만 그 구조·네이밍·에러 처리를 따라 새로 쓰세요.**
-{이 에이전트에 배정된 patternAnchors를 "- {path} — {role}" 형태로 나열}
-
-## 규칙
-1. {workPath} 안에서만 파일을 생성·수정하세요.
-2. 위 참조 패턴을 먼저 읽으세요. **재사용·확장으로 끝나면 새 파일을 만들지 말고 기존 코드를 고치세요** — 같은 구조의 파일을 하나 더 만드는 것은 마지막 선택지입니다. 참조 패턴으로 답이 안 나오는 부분만 추가로 탐색(Glob/Grep)하세요 — 패턴을 처음부터 찾는 광역 탐색이 이 단계 소요 시간의 최대 요인입니다.
-3. 다른 에이전트가 담당하는 파일은 수정하지 마세요: {다른 에이전트 담당 파일 목록}
-4. 완료 후 변경한 파일 경로 목록과 작업 요약을 보고하세요.
-```
-
-> **ponytail 규칙은 프롬프트에 복사하지 않는다.** ponytail 플러그인의 `SubagentStart` 훅이 Task(3c)·Workflow(3b) 에이전트 **모두**에 SKILL.md 전문을 주입한다(Workflow 경로는 프로브 에이전트로 실측 확인, 2026-08-20). 요약 사본을 프롬프트에 두면 플러그인 업데이트 시 드리프트만 남는다 — 원칙의 SSOT는 플러그인 SKILL.md 하나다. ponytail 모드를 사용자가 껐다면 주입도 빠지는데, 그것은 사용자 레벨 토글이 의도대로 동작하는 것이므로 보완하지 않는다.
-
-> **앵커가 없는 에이전트**(state에 `patternAnchors` 필드가 없거나 · 비었거나 · 이 에이전트에 배정된 것이 없음 — 이전 버전에서 시작해 재개한 워크플로우가 여기 해당한다)는 "참조 패턴" 절을 통째로 빼고, 규칙 2를 `기존 프로젝트의 코드 패턴을 먼저 탐색(Glob/Grep/Read)하세요. 재사용·확장으로 끝나면 기존 코드를 고치고, 안 될 때만 동일한 패턴으로 새로 쓰세요.`로 쓴다. 빈 절을 남기거나 관련 없는 파일을 채우지 않는다 — 잘못된 앵커는 탐색보다 나쁘다.
-
-**충돌 방지:** 에이전트 간 파일 겹침이 없도록 각 에이전트에게 담당 파일 범위를 명시한다. 공유 파일(예: module registration)은 마지막 순차 phase에서 한 에이전트가 처리한다.
-
-### 3b. Workflow 실행 (기본)
-
-이 단계는 phase 간 순차 barrier·resume이 실제로 필요해 Workflow를 쓴다(review와 달리 단순 fan-out이 아님). **phase 간 순차, phase 내 병렬**이 스크립트 코드로 보장된다.
-
-> **작성 원칙 (필독): 로직은 고정, 데이터만 채운다.** 아래 스크립트는 그대로 복사하고, `const phases = [...]` **데이터 블록 1곳만** 순수 리터럴로 채운다. 전체 규칙: [references/workflow-authoring.md](../references/workflow-authoring.md).
-
-**`phases` 데이터 블록 채우는 법:**
-1. 각 phase·에이전트에 대해 3a 템플릿을 채운 전문 프롬프트를 만든다.
-2. 각 프롬프트를 백틱(`` ` ``) **정적** 템플릿 리터럴로 감싼다(보간 `${` 금지·escape).
-3. `name`·`area`·`prompt`만 채운다. 그 외 코드는 건드리지 않는다.
-
-**script:**
+아래 스크립트를 그대로 복사하고 `phases` 데이터 블록만 채운다. 블록에는 순수 리터럴만 넣는다: 프롬프트는 보간(`${`) 없는 정적 백틱 문자열로 감싼다. 이유와 전체 규칙: [workflow-authoring.md](../references/workflow-authoring.md).
 
 ```javascript
 export const meta = {
   name: 'orchestrate-impl',
-  description: '플랜 phase 순서대로 구현 — phase 간 순차, phase 내 병렬',
+  description: '플랜 phase 순서대로 구현: phase 간 순차, phase 내 병렬',
 }
 
-// ▼▼▼ FILL: 데이터 블록 — 여기만 채운다 (순수 리터럴 / 로직·Date·random 금지) ▼▼▼
-// prompt 는 3a 템플릿을 채운 정적 문자열. 보간 ${ } 금지.
+// ▼▼▼ FILL: 이 블록만 채운다 (순수 리터럴) ▼▼▼
 const phases = [
   {
     name: 'A',
     agents: [
-      { area: 'domain', prompt: `{3a 템플릿을 채운 전문}` },
-      { area: 'infra', prompt: `...` },
+      { area: 'contract', model: 'sonnet', prompt: `{2의 템플릿을 채운 전문}` },
     ],
   },
-  { name: 'B', agents: [ /* ... */ ] },
+  {
+    name: 'B',
+    agents: [
+      { area: 'domain', model: 'sonnet', prompt: `...` },
+      { area: 'infra', model: 'sonnet', prompt: `...` },
+    ],
+  },
 ]
-// ▲▲▲ FILL 끝 — 아래 코드는 그대로 복사, 수정 금지 ▲▲▲
+// ▲▲▲ FILL 끝: 아래는 수정하지 않는다 ▲▲▲
 
 const REPORT = {
   type: 'object',
-  required: ['files', 'summary'],
+  required: ['files', 'summary', 'checkPassed', 'blockers', 'introduced'],
   properties: {
-    files: { type: 'array', items: { type: 'string' } },   // 생성·수정한 파일 경로
-    summary: { type: 'string' }
-  }
+    files: { type: 'array', items: { type: 'string' } },
+    summary: { type: 'string' },
+    checkPassed: { type: 'boolean' },
+    blockers: { type: 'array', items: { type: 'string' } },
+    introduced: { type: 'array', items: { type: 'string' } },
+  },
 }
+const NO_REPORT = { files: [], summary: '', checkPassed: false, blockers: ['보고 없음'], introduced: [] }
 const done = []
+let stoppedAfter = null
 for (const p of phases) {
   log('Phase ' + p.name + ': agents ' + p.agents.length)
-  const results = await parallel(p.agents.map(a => () =>
-    agent(a.prompt, { label: 'impl:' + a.area, phase: p.name, schema: REPORT, model: 'sonnet' })
+  const reports = await parallel(p.agents.map(a => () =>
+    agent(a.prompt, { label: 'impl:' + a.area, phase: p.name, schema: REPORT, model: a.model || 'sonnet' })
+      .then(r => ({ area: a.area, ...(r || NO_REPORT) }))
   ))
-  done.push({ phase: p.name, results: results.filter(Boolean) })
+  done.push({ phase: p.name, results: reports })
+  if (reports.some(r => !r.checkPassed || r.blockers.length)) {
+    stoppedAfter = p.name
+    break
+  }
 }
-return { phases: done, files: done.flatMap(d => d.results.flatMap(r => r.files)) }
-```
-
-> 에이전트들은 같은 workPath에서 파일을 만든다. 담당 파일이 겹치지 않으므로(충돌 방지 규칙) worktree isolation은 쓰지 않는다.
-
-반환값의 `files`(전체 변경 파일 목록)를 done phase의 코드 리뷰·커밋 스테이징에 활용한다.
-
-### 3c. Task fallback (Workflow 미지원·거부 시)
-
-플랜의 phase 순서대로, 각 phase의 에이전트를 **동시에** Task 도구(`subagent_type: "general-purpose"`, `model: "sonnet"`)로 실행한다. 다음 phase는 이전 phase의 모든 에이전트 완료 후 시작한다. 구현 워커는 3b와 마찬가지로 `sonnet`으로 실행한다: 메인 모델 상속을 막아 usage를 줄이기 위해서다.
-
-## 4. Integration Verification
-
-> **fast 모드는 이 섹션 전체를 스킵하고 곧바로 §5로 간다.** 검증은 done phase에서 1회로 통합해 실행된다 ([Speed Mode](../SKILL.md#speed-mode---fast)). 자율 모드에서는 이 스킵을 발화하지 않는다 ([발화 규율](../SKILL.md#output-discipline-발화-규율)).
-
-모든 에이전트 완료 후, state JSON의 `commands` 필드에 저장된 명령어를 순서대로 실행:
-
-1. **Lint**: `commands.lint` 값을 Bash로 실행 (예: `pnpm lint`)
-2. **Build**: `commands.build` 값을 Bash로 실행 (예: `pnpm build`)
-3. **Test DB 준비**: [test-db-isolation.md](../references/test-db-isolation.md) 프로토콜의 1~6단계를 수행한다 (기존 DB가 있으면 재사용).
-4. **Test**: 프로토콜 §5의 서브셸 형태로 실행한다. `.env`를 Read하거나 URL을 인자로 늘어놓지 않는다
-
-> state JSON에 commands 값이 없는 경우 → AskUserQuestion으로 사용자에게 명령어를 직접 질문
-
-**실패 시 처리** (state의 `attempts.implVerify`로 추적 — 실패마다 +1 후 state Write, 최대 3회):
-
-| attempts.implVerify | 행동 |
-|------|------|
-| 1~2 | 에러 메시지를 분석하고 직접 수정 후 재실행 |
-| 3 | Task 도구로 `build-error-resolver` 에이전트 실행 |
-| 3 초과 | STOP: 사용자에게 에러 내용 보고 및 수동 해결 요청 |
-
-전체 통과 시 `attempts.implVerify`를 0으로 리셋한다. 카운터는 state에 영속 — 세션이 끊겨도 한도 유지.
-
-## 5. Update State
-
-state JSON을 Read → **`speed` 값에 따라** 아래 필드 갱신 → Write:
-
-**normal** — verification 결과를 기록:
-```jsonc
-{
-  "verification": {
-    "lint": "pass",                    // 또는 "fail"
-    "build": "pass",                   // 또는 "fail"
-    "test": "pass",                    // 또는 "fail"
-    "lastRunAt": "{현재 ISO 8601}"
-  },
-  "implVerifiedClean": true,           // lint·build·test 전부 pass일 때만 true. 하나라도 fail이면 false 유지
-  "currentPhase": "done",
-  "updatedAt": "{현재 ISO 8601}"
+const all = done.flatMap(d => d.results)
+return {
+  phases: done,
+  files: all.flatMap(r => r.files),
+  unresolved: all.filter(r => !r.checkPassed || r.blockers.length),
+  introduced: all.flatMap(r => r.introduced || []),
+  stoppedAfter,
 }
 ```
 
-**fast** — 검증하지 않았으므로 `verification` 필드를 전부 `null`로 두고(done phase가 채운다), `implVerifiedClean`은 **반드시 `false`**, `currentPhase`는 `"done"`으로 쓴다.
+- `model`은 배정 테이블의 값이다 ([Models](../SKILL.md#models)). 이전 형식의 플랜이라 모델 열이 없으면 `sonnet`으로 채운다.
+- 워커들은 같은 workPath에서 작업한다. 담당 파일이 겹치지 않으므로 worktree isolation은 쓰지 않는다.
+- 스크립트는 워커가 미해결을 보고했거나 보고 없이 끝난 phase에서 멈춘다. 깨진 phase 위에 다음 phase를 쌓지 않기 위해서다. 보고가 없는 워커는 `blockers: ['보고 없음']`으로 `unresolved`에 들어간다.
 
-> `implVerifiedClean`은 **전체 통과 시에만** true로 쓴다. done phase가 곧바로 이어질 때 중복 검증을 건너뛰기 위한 플래그다.
-> fast는 impl에서 검증하지 않으므로 항상 false다 — "검증 안 함"을 "검증 통과"로 잘못 기록하면 done이 검증을 건너뛰어 **아무도 검증하지 않은 코드가 PR로 나간다.**
+### Task fallback
 
-## Done Criteria
+phase 순서대로, 각 phase의 워커를 한 메시지에서 동시에 Task(`subagent_type: "general-purpose"`, 모델은 배정 테이블의 값)로 실행하고 턴을 끝낸다 ([Waiting for Agents](../SKILL.md#waiting-for-agents)). 프롬프트 끝에 위 REPORT와 같은 필드의 JSON 출력 형식을 붙인다. phase의 모든 워커가 끝나면 그 phase의 보고 중 `checkPassed`가 false이거나 `blockers`가 있거나 보고가 없는 워커를 `unresolved`로 보고 §4의 1~3을 수행한 뒤 다음 phase를 시작한다.
 
-- [ ] 플랜의 모든 phase 에이전트가 완료됨
-- [ ] **normal만** — Lint·Build·Test 통과
-- [ ] state JSON의 verification 필드 기록 — normal: 결과값 / fast: null 유지
-- [ ] `implVerifiedClean` — normal: 전체 통과 시에만 true / fast: 반드시 false
-- [ ] currentPhase가 "done"으로 갱신됨
+## 4. 워커 보고 처리
 
-> `/orchestrate`로 실행 중이면 자동으로 done phase로 진행한다.
-> 단독 실행(`/orchestrate --only impl`)이면 사용자에게 안내: `/orchestrate --only done`
+`unresolved`가 비어 있으면 §5로 간다. 아니면 메인 세션이 직접 해소한다.
+
+1. 미해결 워커의 `blockers`와 담당 파일을 읽고 원인을 판단해 수정한다. 계약 변경 요청이면 계약 파일과 그것을 쓰는 쪽을 함께 고친다.
+2. 그 워커의 검증 명령을 실행해 통과를 확인한다.
+3. [Retry Log](../SKILL.md#retry-log)에 `at: "implReport"`로 원인을 남긴다.
+4. `stoppedAfter` 뒤에 남은 phase가 있으면 남은 phase만 담아 §3을 다시 실행한다.
+
+`blockers`가 '보고 없음'인 워커는 담당 파일 상태를 확인하고 남은 작업을 직접 마친다.
+
+메인 세션이 미해결 항목을 직접 해소하지 못하면(검증 명령이 수정 2회 뒤에도 통과하지 않음) STOP하고 보고한다. 다음 phase를 그 위에 실행하지 않는다.
+
+`introduced`(워커가 플랜의 New Surface 밖에서 새로 만들었다고 신고한 것)가 있으면 항목마다 같은 일을 하는 방법이 프레임워크·기존 코드·`conventionsFile`에 있는지 Grep으로 확인한다. 있으면 그 방법으로 교체하고 신설한 것을 지운 뒤 [Retry Log](../SKILL.md#retry-log)에 `at: "implReport"`, `cause: "convention"`으로 남긴다. 없으면 그대로 둔다. 남은 신설은 done의 컨벤션 렌즈가 다시 판단해 완료 보고에 올린다. `introduced`만으로는 phase를 멈추지 않는다.
+
+`files`(전체 변경 파일 목록)는 done phase의 코드 리뷰와 커밋 그룹핑에 쓴다.
+
+## 5. Integration Verification
+
+fast는 이 절을 건너뛴다 (done에서 1회 실행한다).
+
+[Verification Loop](../SKILL.md#verification-loop)를 `attempts.implVerify`로 수행한다. 워커의 자기 검증이 보지 못한 것을 여기서 잡는다: 전체 build, DB가 필요한 테스트, 워커 간 접점.
+
+## 6. 기록
+
+| speed | 기록 |
+|-------|------|
+| normal | Verification Loop가 남긴 `verification`·`implVerifiedClean = true`에 더해 `currentPhase = "done"` |
+| fast | `verification`은 null 그대로, `implVerifiedClean = false`, `currentPhase = "done"` |
+
+## 완료 조건
+
+- 플랜의 모든 phase 워커가 끝났고 미해결 보고가 남아 있지 않다
+- normal: lint·build·test 통과가 state에 기록됐다 / fast: `implVerifiedClean`이 false다
+- `currentPhase = "done"`
