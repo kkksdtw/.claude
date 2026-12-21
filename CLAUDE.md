@@ -13,10 +13,10 @@
 
 ## When writing the code (IMPORTANT) 
 
-- **소스 코드에 주석을 쓰지 않는다** — 한 줄·블록·docstring·JSDoc·TODO·`ponytail:` 주석 모두 금지. 의도는 이름·구조·테스트로 드러낸다. 기존 주석은 건드리지 않는다. 예외는 도구가 해석하는 지시문(`eslint-disable`, `@ts-expect-error`, `# noqa`, shebang 등)뿐이다. ponytail의 `ponytail:` 주석 규칙보다 우선하며, 단순화의 한계는 주석 대신 최종 보고에 한 줄로 남긴다. PreToolUse 훅 [scripts/hooks/no-comments.js](scripts/hooks/no-comments.js)가 강제한다.
+- **소스 코드에 주석을 쓰지 않는다** — 한 줄·블록·docstring·JSDoc·TODO 주석 모두 금지. 의도는 이름·구조·테스트로 드러낸다. 기존 주석은 건드리지 않는다. 예외는 도구가 해석하는 지시문(`eslint-disable`, `@ts-expect-error`, `# noqa`, shebang 등)뿐이다. 단순화의 한계는 주석 대신 최종 보고에 한 줄로 남긴다. PreToolUse 훅 [scripts/hooks/no-comments.js](scripts/hooks/no-comments.js)가 강제한다.
 - Do not use abstract words for all function names, variable names. (e.g. Info, Data, Item etc..)
 - Follow naming conventions: [rules/common/naming-conventions.md](rules/common/naming-conventions.md) — prefer the shortest unambiguous name (e.g. `getList` → `list`, `findUserById` → `find`).
-- 커밋 메시지는 기존 컨벤션을 분석한 뒤 한글로 작성한다: [rules/common/git-commit.md](rules/common/git-commit.md)
+- 커밋 메시지는 기존 컨벤션을 분석한 뒤 한글로 작성하고, 커밋·PR에 AI 트레일러(`Co-Authored-By: Claude ...`, `Claude-Session:` 등)를 넣지 않는다. 커밋은 **git-commit** skill([skills/git-commit/SKILL.md](skills/git-commit/SKILL.md)), PR 제목·본문은 **pull-request** skill([skills/pull-request/SKILL.md](skills/pull-request/SKILL.md))을 따른다.
 - Use the **naming** skill ([skills/naming/SKILL.md](skills/naming/SKILL.md)) when proposing or reviewing identifier names; run `/naming` to audit existing code.
 
 ## DevOps / Infra (AWS · Terraform · EKS · GitHub Actions)
@@ -35,7 +35,7 @@
 - 실제 렌더링 검증(레이아웃·반응형·대비·스크린샷)은 **ux-reviewer** agent에 URL과 함께 위임한다. Chrome(`chrome-devtools`)은 이 agent에만 연결된다.
 - 그 밖에 obscura로 안 되면(로그인 세션 필요 등) 다른 브라우저로 넘어가지 말고 멈추고 보고한다. `--stealth`는 사용자가 명시할 때만 켠다.
 
-# CLAUDE.md
+# Coding behavior
 
 Behavioral guidelines to reduce common LLM coding mistakes. Merge with project-specific instructions as needed.
 
@@ -100,6 +100,3 @@ Strong success criteria let you loop independently. Weak criteria ("make it work
 ---
 
 **These guidelines are working if:** fewer unnecessary changes in diffs, fewer rewrites due to overcomplication, and clarifying questions come before implementation rather than after mistakes.
-# graphify
-- **graphify** (`~/.claude/skills/graphify/SKILL.md`) - any input to knowledge graph. Trigger: `/graphify`
-When the user types `/graphify`, use the installed graphify skill or instructions before doing anything else.

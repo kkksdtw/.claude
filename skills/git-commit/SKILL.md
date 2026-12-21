@@ -1,3 +1,8 @@
+---
+name: git-commit
+description: 커밋 메시지 작성 규칙 — 레포 컨벤션 분석, 한글 설명, AI 트레일러 금지. git commit 메시지를 쓰거나 커밋을 만들 때 사용한다.
+---
+
 # Git Commit 메시지 작성 가이드
 
 ## 핵심 원칙

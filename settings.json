@@ -5,7 +5,9 @@
   "enabledPlugins": {
     "eli5@claude-community": true,
     "humanize-korean@im-not-ai": true,
-    "ponytail@ponytail": true
+    "ponytail@ponytail": false,
+    "product-management@synced": false,
+    "cowork-plugin-management@synced": false
   },
   "env": {
     "VITEST_MAX_FORKS": "3",
@@ -288,5 +290,6 @@
     "type": "command"
   },
   "theme": "dark-daltonized",
-  "tui": "fullscreen"
+  "tui": "fullscreen",
+  "syncClaudeAiSkills": false
 }

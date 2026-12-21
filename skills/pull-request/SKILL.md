@@ -1,3 +1,8 @@
+---
+name: pull-request
+description: PR 제목·본문 작성 규칙 — 한글 제목, Jira 키, 본문 템플릿, 리뷰 포인트. PR을 만들거나 PR 제목·본문을 쓰거나 고칠 때 사용한다.
+---
+
 # Pull Request 작성 가이드
 
 ## 핵심 원칙
@@ -13,7 +18,7 @@
 ```
 
 - 70자 이내
-- **설명은 한글로 쓴다** — squash 머지 시 PR 제목이 그대로 커밋 메시지가 되므로 [git-commit.md](git-commit.md)의 한글 규칙을 따른다. type·scope·식별자는 원문 유지
+- **설명은 한글로 쓴다** — squash 머지 시 PR 제목이 그대로 커밋 메시지가 되므로 [git-commit](../git-commit/SKILL.md)의 한글 규칙을 따른다. type·scope·식별자는 원문 유지
 - 명사형이나 "~ 추가/수정/제거"로 끝내고 마침표는 찍지 않는다
 - **브랜치명에 Jira 키가 있으면 제목 맨 뒤에 추가 (괄호 없이)**
 

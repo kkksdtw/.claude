@@ -1,4 +1,10 @@
 ---
+paths:
+  - "**/*.{ts,tsx,js,jsx,mjs,cjs}"
+  - "**/*.{py,go,java,kt,rs,sql}"
+---
+
+---
 name: naming-conventions
 description: 변수명, 함수명, repository 메서드 등 코드 식별자 작명 규칙. 합성 단어 수를 최소화하여 간결한 이름 선호.
 scope: [variable, function, method, repository, class]
