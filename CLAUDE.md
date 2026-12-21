@@ -35,6 +35,16 @@
 - 실제 렌더링 검증(레이아웃·반응형·대비·스크린샷)은 **ux-reviewer** agent에 URL과 함께 위임한다. Chrome(`chrome-devtools`)은 이 agent에만 연결된다.
 - 그 밖에 obscura로 안 되면(로그인 세션 필요 등) 다른 브라우저로 넘어가지 말고 멈추고 보고한다. `--stealth`는 사용자가 명시할 때만 켠다.
 
+## Context 관리
+
+세션이 길어지면 context를 스스로 관리한다. `/compact`는 사용자만 실행할 수 있으므로, 직접 실행하는 대신 아래 순서로 처리한다.
+
+- **덜 쌓기**: 넓은 코드 탐색·긴 로그 분석·대량 검색은 subagent에 맡기고 결론만 받는다. 큰 파일은 필요한 범위만 읽는다.
+- **정리 시점**: 작업 단위가 하나 끝났고(커밋·테스트 통과·PR 생성 등) 대화가 길어졌으면 다음 작업으로 넘어가기 전에 정리를 제안한다. 작업 도중에는 제안하지 않는다.
+- **제안 방식**: 남길 내용을 담은 `/compact` 명령을 한 줄로 준다. 예: `/compact 현재 브랜치·남은 TODO·실패 중인 테스트 이름만 남겨`. 다음 작업이 앞 작업과 무관하면 `/clear`를 권한다.
+- **정리 전 보존**: 진행 중인 계획·남은 일·결정 사항은 정리 전에 todo나 plan 파일에 적어 둔다. 요약 과정에서 잃어도 되돌릴 수 있게 한다.
+- **정리 후 확인**: compaction 뒤에는 todo·plan 파일과 `git status`로 상태를 다시 확인하고 이어서 진행한다.
+
 # Coding behavior
 
 Behavioral guidelines to reduce common LLM coding mistakes. Merge with project-specific instructions as needed.
