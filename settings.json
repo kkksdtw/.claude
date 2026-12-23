@@ -1,5 +1,6 @@
 {
   "cleanupPeriodDays": 90,
+  "syncClaudeAiSkills": false,
   "env": {
     "VITEST_MAX_FORKS": "3",
     "VITEST_MAX_THREADS": "3"
@@ -292,7 +293,8 @@
     "humanize-korean@im-not-ai": true,
     "ponytail@ponytail": false,
     "product-management@synced": false,
-    "cowork-plugin-management@synced": false
+    "cowork-plugin-management@synced": false,
+    "pstack@cursor-plugins": true
   },
   "extraKnownMarketplaces": {
     "claude-community": {
@@ -314,8 +316,15 @@
         "repo": "DietrichGebert/ponytail",
         "ref": "v4.8.4"
       }
+    },
+    "cursor-plugins": {
+      "source": {
+        "source": "github",
+        "repo": "cursor/plugins"
+      }
     }
   },
+  "spinnerTipsEnabled": false,
   "effortLevel": "xhigh",
   "modelSettings": {
     "claude-fable-5-1": {
@@ -323,10 +332,10 @@
     }
   },
   "tui": "fullscreen",
+  "prefersReducedMotion": false,
   "skipDangerousModePermissionPrompt": true,
   "theme": "dark-daltonized",
   "editorMode": "vim",
   "remoteControlAtStartup": true,
-  "agentPushNotifEnabled": true,
-  "syncClaudeAiSkills": false
+  "agentPushNotifEnabled": true
 }
